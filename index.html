@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bank Vault Manager v9.0</title>
+    <style>
+        :root { --primary: #003366; --soiled: #c0392b; --bg: #f4f7f6; --danger: #d32f2f; --success: #2e7d32; }
+        body { font-family: 'Segoe UI', Roboto, sans-serif; background-color: var(--bg); margin: 0; padding: 10px; }
+        .container { max-width: 1600px; margin: auto; background: white; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        
+        /* Dashboard & Limit Alerts */
+        .dashboard { display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px; margin-bottom: 25px; }
+        .stat-card { padding: 15px; border-radius: 10px; color: white; text-align: center; position: relative; }
+        .bg-issuable { background: #3498db; } .bg-soiled { background: var(--soiled); }
+        .bg-total { background: #2c3e50; transition: background 0.5s; } 
+        .bg-entry { background: var(--success); } .bg-limit { background: #95a5a6; }
+        
+        .limit-alert { background: var(--danger) !important; box-shadow: 0 0 20px rgba(211, 47, 47, 0.5); border: 2px solid white; }
+
+        .main-grid { display: grid; grid-template-columns: 1.8fr 1fr 0.8fr; gap: 25px; }
+        .section { background: #fff; border: 1px solid #e0e0e0; border-radius: 10px; padding: 20px; }
+        .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 2px solid #f0f0f0; padding-bottom: 10px; }
+        
+        /* Specialized Buttons */
+        .btn { padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; color: white; transition: 0.2s; }
+        .btn-exe { background: var(--primary); width: 100%; font-size: 1.1em; }
+        .btn-clear-entry { background: #ff9800; color: white; padding: 8px 15px; }
+        .btn-quick-vault { background: var(--danger); color: white; padding: 8px 15px; }
+        .btn:active { transform: scale(0.96); }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+        th, td { padding: 10px; border: 1px solid #eee; text-align: center; }
+        .category-header { background: #f8f9fa; font-weight: bold; text-align: left; padding-left: 15px; color: var(--primary); }
+        
+        .vault-input, .entry-input { width: 90%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; text-align: center; font-size: 1em; }
+        .entry-input { border: 2px solid #3498db; }
+        .limit-input { width: 100%; border: none; background: rgba(255,255,255,0.2); color: white; text-align: center; font-size: 1.2em; font-weight: bold; border-radius: 4px; }
+        
+        .log { height: 120px; overflow-y: auto; background: #1a1a1a; color: #00ff41; font-family: 'Consolas', monospace; padding: 12px; font-size: 0.8em; margin-top: 15px; border-radius: 6px; }
+        .error-msg { color: #ff5252; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="dashboard">
+        <div class="stat-card bg-issuable"><small>Issuable Cash</small><h2 id="sumIssuable">₹ 0</h2></div>
+        <div class="stat-card bg-soiled"><small>Soiled Stock</small><h2 id="sumSoiled">₹ 0</h2></div>
+        <div class="stat-card bg-total" id="vaultCard"><small>Vault Total</small><h2 id="sumGrand">₹ 0</h2></div>
+        <div class="stat-card bg-entry"><small>Current Entry</small><h2 id="entryTotal">₹ 0</h2></div>
+        <div class="stat-card bg-limit">
+            <small>Retention Limit (Edit)</small><br>
+            <input type="number" id="cashLimitInput" class="limit-input" value="5000000" oninput="updateLimit()">
+        </div>
+    </div>
+
+    <div class="main-grid">
+        <div class="section">
+            <div class="section-header">
+                <span>Vault Physical Inventory</span>
+                <button class="btn btn-quick-vault" onclick="quickVaultReset()">Quick Reset Vault</button>
+            </div>
+            <table>
+                <thead><tr><th>Denom</th><th>Issuable Pcs</th><th>Soiled Pcs</th><th>Total Pcs</th><th>Total Value</th></tr></thead>
+                <tbody id="vNotes"><tr><td colspan="5" class="category-header">CURRENCY NOTES</td></tr></tbody>
+                <tbody id="vCoins"><tr><td colspan="5" class="category-header">COINS</td></tr></tbody>
+            </table>
+        </div>
+
+        <div class="section">
+            <div class="section-header">
+                <span>Transaction Counter</span>
+                <button class="btn btn-clear-entry" onclick="clearEntry()">Clear Counter</button>
+            </div>
+            <table>
+                <thead><tr><th>Denom</th><th>Pieces</th><th>Line Value</th></tr></thead>
+                <tbody id="eNotes"><tr><td colspan="3" class="category-header">NOTES</td></tr></tbody>
+                <tbody id="eCoins"><tr><td colspan="3" class="category-header">COINS</td></tr></tbody>
+            </table>
+        </div>
+
+        <div class="section">
+            <div class="section-header"><span>Operations</span></div>
+            <label style="font-size: 0.9em; font-weight: bold;">Select Activity:</label>
+            <select id="opType" style="width:100%; padding:12px; border-radius:6px; margin:10px 0; border:1px solid #ccc;">
+                <option value="withdraw_issuable">Withdraw Issuable</option>
+                <option value="deposit_issuable">Deposit Issuable</option>
+                <option value="deposit_soiled">Deposit Soiled (Notes Only)</option>
+                <option value="withdraw_soiled">Withdraw Soiled</option>
+            </select>
+            <button class="btn btn-exe" onclick="processTransaction()">Post Transaction</button>
+            <div class="log" id="logBox">System Status: Active<br></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const noteDenoms = [500, 200, 100, 50, 20, 10, 5, 2, 1];
+    const coinDenoms = [20, 10, 5, 2, 1];
+    let vaultData = { notes: {}, coins: {} };
+    let branchLimit = 5000000;
+
+    // --- INSTANT ERROR & INPUT HANDLER ---
+    function sanitize(input) {
+        try {
+            // Remove non-numeric characters
+            let val = input.value.replace(/[^0-9]/g, '');
+            // Limit to 10 digits
+            if (val.length > 10) val = val.substring(0, 10);
+            input.value = val;
+        } catch (e) {
+            logError("Input validation failure. Field reset.");
+            input.value = 0;
+        }
+    }
+
+    function init() {
+        try {
+            const saved = localStorage.getItem('vaultV9_data');
+            const savedLimit = localStorage.getItem('vaultV9_limit');
+            
+            if (saved) vaultData = JSON.parse(saved);
+            else resetVaultObject();
+
+            if (savedLimit) {
+                branchLimit = parseInt(savedLimit);
+                document.getElementById('cashLimitInput').value = branchLimit;
+            }
+            renderUI();
+            updateDisplay();
+        } catch (e) {
+            logError("Initialization error. Clearing corrupted local storage.");
+            localStorage.clear();
+            location.reload();
+        }
+    }
+
+    function resetVaultObject() {
+        noteDenoms.forEach(d => vaultData.notes[d] = { issuable: 0, soiled: 0 });
+        coinDenoms.forEach(d => vaultData.coins[d] = { issuable: 0, soiled: 0 });
+    }
+
+    function renderUI() {
+        const vN = document.getElementById('vNotes'), eN = document.getElementById('eNotes');
+        const vC = document.getElementById('vCoins'), eC = document.getElementById('eCoins');
+        
+        const vRow = (d, t) => `<tr><td><b>₹${d}</b></td>
+            <td><input type="number" class="vault-input" id="v-${t}-iss-${d}" value="${vaultData[t==='n'?'notes':'coins'][d].issuable}" oninput="sanitize(this); editVault('${t}',${d})"></td>
+            <td><input type="number" class="vault-input" id="v-${t}-soil-${d}" value="${vaultData[t==='n'?'notes':'coins'][d].soiled}" ${t==='c'?'disabled style="background:#f0f0f0"':''} oninput="sanitize(this); editVault('${t}',${d})"></td>
+            <td id="v-${t}-tp-${d}">0</td><td id="v-${t}-tv-${d}">0</td></tr>`;
+        
+        const eRow = (d, t) => `<tr><td><b>₹${d}</b></td>
+            <td><input type="number" class="entry-input" id="e-${t}-pcs-${d}" value="0" oninput="sanitize(this); calcEntry()"></td>
+            <td id="e-${t}-v-${d}">₹ 0</td></tr>`;
+
+        noteDenoms.forEach(d => { vN.innerHTML += vRow(d, 'n'); eN.innerHTML += eRow(d, 'n'); });
+        coinDenoms.forEach(d => { vC.innerHTML += vRow(d, 'c'); eC.innerHTML += eRow(d, 'c'); });
+    }
+
+    function editVault(t, d) {
+        const key = t === 'n' ? 'notes' : 'coins';
+        vaultData[key][d].issuable = parseInt(document.getElementById(`v-${t}-iss-${d}`).value) || 0;
+        vaultData[key][d].soiled = parseInt(document.getElementById(`v-${t}-soil-${d}`).value) || 0;
+        updateDisplay();
+    }
+
+    function calcEntry() {
+        let total = 0;
+        ['n', 'c'].forEach(t => {
+            const list = t === 'n' ? noteDenoms : coinDenoms;
+            list.forEach(d => {
+                const pcs = parseInt(document.getElementById(`e-${t}-pcs-${d}`).value) || 0;
+                const val = pcs * d;
+                document.getElementById(`e-${t}-v-${d}`).innerText = "₹ " + val.toLocaleString();
+                total += val;
+            });
+        });
+        document.getElementById('entryTotal').innerText = "₹ " + total.toLocaleString();
+    }
+
+    function processTransaction() {
+        const type = document.getElementById('opType').value;
+        const keyMap = { n: 'notes', c: 'coins' };
+
+        // Real-time Error Handling & Validation
+        try {
+            for (let t of ['n', 'c']) {
+                const list = t === 'n' ? noteDenoms : coinDenoms;
+                for (let d of list) {
+                    const ePcs = parseInt(document.getElementById(`e-${t}-pcs-${d}`).value) || 0;
+                    if (ePcs === 0) continue;
+
+                    if (type === 'deposit_soiled' && t === 'c') throw "Soiled deposits restricted to NOTES only.";
+                    if (type === 'withdraw_issuable' && vaultData[keyMap[t]][d].issuable < ePcs) throw `Insufficient Balance: ₹${d}`;
+                    if (type === 'withdraw_soiled' && vaultData[keyMap[t]][d].soiled < ePcs) throw `Insufficient Soiled stock: ₹${d}`;
+                }
+            }
+
+            // Execution
+            ['n', 'c'].forEach(t => {
+                const list = t === 'n' ? noteDenoms : coinDenoms;
+                list.forEach(d => {
+                    const ePcs = parseInt(document.getElementById(`e-${t}-pcs-${d}`).value) || 0;
+                    if (type === 'withdraw_issuable') vaultData[keyMap[t]][d].issuable -= ePcs;
+                    else if (type === 'deposit_issuable') vaultData[keyMap[t]][d].issuable += ePcs;
+                    else if (type === 'deposit_soiled' && t === 'n') vaultData.notes[d].soiled += ePcs;
+                    else if (type === 'withdraw_soiled') vaultData[keyMap[t]][d].soiled -= ePcs;
+                });
+            });
+
+            save();
+            updateDisplay();
+            clearEntry();
+            log(type.replace('_',' ').toUpperCase() + " POSTED SUCCESS");
+        } catch (err) {
+            alert("TRANSACTION BLOCKED: " + err);
+            logError(err);
+        }
+    }
+
+    function updateDisplay() {
+        let iSum = 0, sSum = 0;
+        ['n', 'c'].forEach(t => {
+            const list = t === 'n' ? noteDenoms : coinDenoms;
+            const key = t === 'n' ? 'notes' : 'coins';
+            list.forEach(d => {
+                const i = vaultData[key][d].issuable, s = vaultData[key][d].soiled;
+                document.getElementById(`v-${t}-tp-${d}`).innerText = (i + s);
+                document.getElementById(`v-${t}-tv-${d}`).innerText = "₹ " + ((i + s) * d).toLocaleString();
+                document.getElementById(`v-${t}-iss-${d}`).value = i;
+                document.getElementById(`v-${t}-soil-${d}`).value = s;
+                iSum += (i * d); sSum += (s * d);
+            });
+        });
+
+        const grandTotal = iSum + sSum;
+        document.getElementById('sumIssuable').innerText = "₹ " + iSum.toLocaleString();
+        document.getElementById('sumSoiled').innerText = "₹ " + sSum.toLocaleString();
+        document.getElementById('sumGrand').innerText = "₹ " + grandTotal.toLocaleString();
+
+        const vCard = document.getElementById('vaultCard');
+        if (grandTotal > branchLimit) {
+            vCard.classList.add('limit-alert');
+            logError("LIMIT EXCEEDED: ₹" + (grandTotal - branchLimit).toLocaleString() + " surplus.");
+        } else {
+            vCard.classList.remove('limit-alert');
+        }
+    }
+
+    function save() { localStorage.setItem('vaultV9_data', JSON.stringify(vaultData)); }
+    
+    function updateLimit() {
+        branchLimit = parseInt(document.getElementById('cashLimitInput').value) || 0;
+        localStorage.setItem('vaultV9_limit', branchLimit);
+        updateDisplay();
+    }
+
+    function clearEntry() {
+        document.querySelectorAll('.entry-input').forEach(i => i.value = 0);
+        calcEntry();
+    }
+
+    function quickVaultReset() {
+        if (confirm("DANGER: Wiping all Vault Inventory. Continue?")) {
+            resetVaultObject();
+            save();
+            updateDisplay();
+            log("VAULT PURGED");
+        }
+    }
+
+    function log(msg) {
+        const l = document.getElementById('logBox');
+        l.innerHTML = `[${new Date().toLocaleTimeString()}] ${msg}<br>` + l.innerHTML;
+    }
+
+    function logError(err) {
+        const l = document.getElementById('logBox');
+        l.innerHTML = `[${new Date().toLocaleTimeString()}] <span class="error-msg">ERROR: ${err}</span><br>` + l.innerHTML;
+    }
+
+    init();
+</script>
+</body>
+</html>
